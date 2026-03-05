@@ -1,0 +1,16 @@
+# Local .terraform directories
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example
+override.tf
+.terraformrc
+terraform.rc
+*.json
+.terraform.lock.hcl
+create-project.sh
+access-key.json
+.terraform*

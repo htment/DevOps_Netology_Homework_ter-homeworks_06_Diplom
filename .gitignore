@@ -14,3 +14,4 @@ terraform.rc
 create-project.sh
 access-key.json
 .terraform*
+personal.auto.tfvars

@@ -9,3 +9,7 @@ output "registry_id" {
 output "db_host" {
   value = yandex_mdb_mysql_cluster.db.host[0].fqdn
 }
+
+output "connect" {
+  value = "ssh ubuntu@${yandex_compute_instance.vm.network_interface[0].nat_ip_address}"
+}

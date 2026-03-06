@@ -1,0 +1,144 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - docker-compose
+  - curl
+  - jq
+  - git
+
+write_files:
+  - path: /opt/app/docker-compose.yml
+    content: |
+      version: '3'
+      services:
+        app:
+          image: cr.yandex/${registry_id}/web-app:latest
+          ports:
+            - "80:3000"
+          environment:
+            DB_HOST: ${db_host}
+            DB_NAME: ${db_name}
+            DB_USER: ${db_user}
+          env_file:
+            - .env
+          restart: always
+
+  - path: /opt/app/package.json
+    content: |
+      {
+        "name": "web-app",
+        "version": "1.0.0",
+        "description": "Simple web app with MySQL",
+        "main": "app.js",
+        "dependencies": {
+          "express": "^4.18.2",
+          "mysql2": "^3.6.0"
+        },
+        "scripts": {
+          "start": "node app.js"
+        }
+      }
+
+  - path: /opt/app/app.js
+    content: |
+      const express = require('express');
+      const mysql = require('mysql2/promise');
+
+      const app = express();
+      const port = 3000;
+
+      const dbConfig = {
+        host: process.env.DB_HOST,
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD,
+        database: process.env.DB_NAME
+      };
+
+      app.get('/', async (req, res) => {
+        try {
+          const conn = await mysql.createConnection(dbConfig);
+          await conn.execute('SELECT 1');
+          await conn.end();
+          res.json({
+            status: 'connected',
+            message: 'App is running on VM',
+            timestamp: new Date().toISOString()
+          });
+        } catch (e) {
+          res.status(500).json({
+            status: 'error',
+            error: e.message
+          });
+        }
+      });
+
+      app.get('/health', (req, res) => {
+        res.json({ status: 'healthy' });
+      });
+
+      app.listen(port, () => {
+        console.log(`App listening at http://localhost:${port}`);
+      });
+
+  - path: /opt/app/Dockerfile
+    content: |
+      # Stage 1: build
+      FROM node:18-alpine AS builder
+      WORKDIR /app
+      COPY package*.json ./
+      RUN npm ci --only=production
+
+      # Stage 2: final
+      FROM node:18-alpine
+      RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
+      WORKDIR /app
+      COPY --from=builder --chown=nodejs:nodejs /app/node_modules ./node_modules
+      COPY . .
+      USER nodejs
+      EXPOSE 3000
+      CMD ["node", "app.js"]
+
+  - path: /opt/app/build-and-push.sh
+    content: |
+      #!/bin/bash
+      REGISTRY_ID=${registry_id}
+      
+      echo "Building Docker image on VM..."
+      sudo docker build -t web-app .
+      
+      echo "Tagging image..."
+      sudo docker tag web-app cr.yandex/$REGISTRY_ID/web-app:latest
+      
+      echo "Logging to Container Registry..."
+      # Получаем IAM-токен для сервисного аккаунта
+      IAM_TOKEN=$(curl -H "Metadata-Flavor: Google" 169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token | jq -r '.access_token')
+      echo $IAM_TOKEN | sudo docker login --username iam --password-stdin cr.yandex
+      
+      echo "Pushing image..."
+      sudo docker push cr.yandex/$REGISTRY_ID/web-app:latest
+      
+      echo "Done! Image pushed to cr.yandex/$REGISTRY_ID/web-app:latest"
+    permissions: '0755'
+
+runcmd:
+  # Получение пароля из Lockbox
+  - |
+    TOKEN=$(curl -H "Metadata-Flavor: Google" 169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token | jq -r '.access_token')
+    PASSWORD=$(curl -H "Authorization: Bearer $TOKEN" https://payload.lockbox.api.cloud.yandex.net/lockbox/v1/secrets/${lockbox_id}/payload | jq -r '.entries[] | select(.key=="db_password") | .text_value')
+    echo "DB_PASSWORD=$PASSWORD" > /opt/app/.env
+
+  # Запуск Docker
+  - systemctl start docker
+  - systemctl enable docker
+
+  # Сборка и пуш образа
+  - cd /opt/app && ./build-and-push.sh
+
+  # Запуск приложения
+  - cd /opt/app && sudo docker-compose up -d
+
+  # Проверка результата
+  - sleep 10
+  - sudo docker ps
+  - sudo docker logs $(sudo docker ps -q)

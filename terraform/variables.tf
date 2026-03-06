@@ -23,7 +23,7 @@ variable "vpc_zone" {
 variable "vpc_cidr" {
   description = "VPC CIDR block"
   type        = string
-  default     =  "10.10.0.0/24"
+  default     = "10.10.0.0/24"
 }
 
 variable "db_password" {

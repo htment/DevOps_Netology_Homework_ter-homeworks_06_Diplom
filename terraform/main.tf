@@ -83,19 +83,28 @@ resource "yandex_lockbox_secret_version" "version" {
   }
 }
 
-# Сервисный аккаунт для VM (доступ к Lockbox)
+# Сервисный аккаунт для VM
 resource "yandex_iam_service_account" "vm_sa" {
   name = "vm-sa"
 }
+
+# Права на Lockbox
 resource "yandex_resourcemanager_folder_iam_member" "vm_sa_lockbox" {
   folder_id = var.folder_id
   role      = "lockbox.payloadViewer"
   member    = "serviceAccount:${yandex_iam_service_account.vm_sa.id}"
 }
 
+# Права на Container Registry
+resource "yandex_resourcemanager_folder_iam_member" "vm_sa_registry" {
+  folder_id = var.folder_id
+  role      = "container-registry.images.pusher"
+  member    = "serviceAccount:${yandex_iam_service_account.vm_sa.id}"
+}
+
 # Виртуальная машина
 resource "yandex_compute_instance" "vm" {
-  name = "app-vm"
+  name        = "app-vm"
   platform_id = "standard-v3"
   zone        = var.default_zone
 
@@ -106,7 +115,7 @@ resource "yandex_compute_instance" "vm" {
 
   boot_disk {
     initialize_params {
-      image_id = data.yandex_compute_image.ubuntu.id  # Ubuntu 22.04 LTS
+      image_id = data.yandex_compute_image.ubuntu.id # Ubuntu 22.04 LTS
       size     = 20
     }
   }
@@ -124,6 +133,9 @@ resource "yandex_compute_instance" "vm" {
       db_name     = "appdb"
       db_user     = "appuser"
       lockbox_id  = yandex_lockbox_secret.secret.id
+      db_password = var.db_password
+      port        = 80
+      module_path = path.module
     })
     ssh-keys = "ubuntu:${file(var.ssh_key_path)}"
   }

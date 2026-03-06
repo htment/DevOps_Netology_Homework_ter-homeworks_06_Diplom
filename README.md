@@ -131,3 +131,23 @@ curl http://$VM_IP
 ```
 terraform destroy --auto-approve
 ```
+![alt text](image-9.png)
+
+```
+REGISTRY_ID=crpo4j2e4ri7n4n2jasl
+yc container image list --registry-id $REGISTRY_ID
+```
+Удалим все образы
+
+
+```
+ for image_id in $(yc container image list --registry-id $REGISTRY_ID --format=json | jq -r '.[].id'); do
+    echo "Удаляем образ $image_id..."
+    yc container image delete $image_id
+done
+```
+
+![alt text](image-10.png)
+```
+terraform destroy --auto-approve
+```
